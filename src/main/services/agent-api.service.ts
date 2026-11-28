@@ -1,6 +1,6 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,16 @@ const require = createRequire(import.meta.url);
 const { app } = require('electron') as typeof import('electron');
 
 const DEFAULT_AGENT_API_PORT = 47832;
+
+function replacePrivateFile(path: string, content: string): void {
+  const tempPath = `${path}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tempPath, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    renameSync(tempPath, path);
+  } finally {
+    rmSync(tempPath, { force: true });
+  }
+}
 
 /** Управляет локальным HTTP/MCP-сервером для ИИ-агентов и файлом обнаружения. */
 @Injectable()
@@ -79,13 +89,24 @@ export class AgentApiService implements OnModuleDestroy {
   /** Перегенерирует Bearer-токен и обновляет файл обнаружения, если сервер запущен. */
   regenerateToken(): AgentApiStatus {
     const nextToken = randomBytes(32).toString('hex');
-    // Сначала фиксируем токен на диске: при ошибке записи действующая авторизация
-    // должна остаться прежней, иначе клиенты потеряют доступ.
+    const port = this.httpServer?.getPort() ?? null;
     this.persistToken(nextToken);
-    this.token = nextToken;
-    if (this.httpServer?.getPort()) {
-      this.writeDiscoveryFile(this.httpServer.getPort() as number);
+    if (port !== null) {
+      try {
+        this.writeDiscoveryFile(port, nextToken);
+      } catch (error) {
+        try {
+          this.persistToken(this.token);
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            'Не удалось обновить файл обнаружения и восстановить файл токена.'
+          );
+        }
+        throw error;
+      }
     }
+    this.token = nextToken;
     return this.getStatus();
   }
 
@@ -207,10 +228,10 @@ export class AgentApiService implements OnModuleDestroy {
   }
 
   private persistToken(nextToken: string): void {
-    writeFileSync(this.getTokenFilePath(), `${nextToken}\n`, { encoding: 'utf8', mode: 0o600 });
+    replacePrivateFile(this.getTokenFilePath(), `${nextToken}\n`);
   }
 
-  private writeDiscoveryFile(port: number | null): void {
+  private writeDiscoveryFile(port: number | null, token = this.token): void {
     const enabled = this.settingsService.get().agentApiEnabled;
     const running = port !== null;
     const baseUrl = running ? `http://127.0.0.1:${port}` : null;
@@ -221,7 +242,7 @@ export class AgentApiService implements OnModuleDestroy {
       port,
       baseUrl,
       mcpHttpUrl: baseUrl ? `${baseUrl}/mcp` : null,
-      token: running ? this.token : '',
+      token: running ? token : '',
       isPackaged: app.isPackaged,
       // В Linux AppImage process.execPath указывает на временную точку монтирования,
       // поэтому сохраняем путь к самому образу, если он доступен.
@@ -233,9 +254,6 @@ export class AgentApiService implements OnModuleDestroy {
       updatedAt: Date.now()
     };
 
-    writeFileSync(this.getDiscoveryFilePath(), JSON.stringify(payload, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600
-    });
+    replacePrivateFile(this.getDiscoveryFilePath(), JSON.stringify(payload, null, 2));
   }
 }
