@@ -78,8 +78,11 @@ export class AgentApiService implements OnModuleDestroy {
 
   /** Перегенерирует Bearer-токен и обновляет файл обнаружения, если сервер запущен. */
   regenerateToken(): AgentApiStatus {
-    this.token = randomBytes(32).toString('hex');
-    this.persistToken(this.token);
+    const nextToken = randomBytes(32).toString('hex');
+    // Сначала фиксируем токен на диске: при ошибке записи действующая авторизация
+    // должна остаться прежней, иначе клиенты потеряют доступ.
+    this.persistToken(nextToken);
+    this.token = nextToken;
     if (this.httpServer?.getPort()) {
       this.writeDiscoveryFile(this.httpServer.getPort() as number);
     }
@@ -220,7 +223,12 @@ export class AgentApiService implements OnModuleDestroy {
       mcpHttpUrl: baseUrl ? `${baseUrl}/mcp` : null,
       token: running ? this.token : '',
       isPackaged: app.isPackaged,
-      executablePath: process.execPath,
+      // В Linux AppImage process.execPath указывает на временную точку монтирования,
+      // поэтому сохраняем путь к самому образу, если он доступен.
+      executablePath:
+        process.platform === 'linux' && process.env.APPIMAGE
+          ? process.env.APPIMAGE
+          : process.execPath,
       appPath: app.getAppPath(),
       updatedAt: Date.now()
     };

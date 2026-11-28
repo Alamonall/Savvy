@@ -31,6 +31,7 @@ export class ElectronApplication {
   private mainWindow: BrowserWindowType | null = null;
   private nestApp: INestApplicationContext | null = null;
   private services: RuntimeServices | null = null;
+  private headlessRuntime = false;
 
   /** Запускает Nest-контекст, IPC-обработчики и главное окно приложения. */
   async start(): Promise<void> {
@@ -69,6 +70,7 @@ export class ElectronApplication {
     this.setDockIcon();
     const isHeadless =
       process.argv.includes('--headless') || this.services.settings.get().agentApiHeadless;
+    this.headlessRuntime = isHeadless;
     if (isHeadless) {
       if (process.platform === 'darwin') {
         app.dock?.hide();
@@ -83,6 +85,7 @@ export class ElectronApplication {
 
   /** Показывает или создаёт главное окно при повторном запуске или клике по иконке. */
   showOrCreateWindow(): void {
+    this.headlessRuntime = false;
     if (process.platform === 'darwin') {
       void app.dock?.show();
     }
@@ -99,6 +102,7 @@ export class ElectronApplication {
 
   /** Переводит запущенное приложение в фоновый режим (без окна), сохраняя локальный сервер. */
   enterHeadlessMode(): void {
+    this.headlessRuntime = true;
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.close();
     }
@@ -114,7 +118,8 @@ export class ElectronApplication {
   };
 
   private readonly handleWindowAllClosed = (): void => {
-    const keepRunningInBackground = Boolean(this.services?.settings.get().agentApiHeadless);
+    const keepRunningInBackground =
+      this.headlessRuntime || Boolean(this.services?.settings.get().agentApiHeadless);
     if (process.platform !== 'darwin' && !keepRunningInBackground) {
       app.quit();
     }

@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { URL } from 'node:url';
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const HEALTH_TIMEOUT_MS = 1500;
 const AUTO_LAUNCH_TIMEOUT_MS = 12000;
+// fetch/undici ограничивает ожидание заголовков 300 секундами, а download_video
+// с waitForCompletion может ждать до 600 секунд, поэтому используем node:http.
+const MCP_REQUEST_TIMEOUT_MS = 660_000;
 
 const FALLBACK_TOOLS = [
   {
@@ -222,22 +228,57 @@ async function resolveActiveConnection() {
   );
 }
 
+function postJson(url, payload, token) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const requestFn = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const body = JSON.stringify(payload);
+    const request = requestFn(
+      target,
+      {
+        method: 'POST',
+        signal: AbortSignal.timeout(MCP_REQUEST_TIMEOUT_MS),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body)
+        }
+      },
+      (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString('utf8')
+          });
+        });
+        response.on('error', reject);
+      }
+    );
+
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+
 async function forwardMcpRequest(rpcRequest) {
   const connection = await resolveActiveConnection();
-  const response = await fetch(`${connection.baseUrl}/mcp`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${connection.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(rpcRequest)
-  });
+  const { status, text } = await postJson(
+    `${connection.baseUrl}/mcp`,
+    rpcRequest,
+    connection.token
+  );
 
-  if (!response.ok) {
-    throw new Error(`Savvy API вернул HTTP ${response.status}`);
+  if (status < 200 || status >= 300) {
+    throw new Error(`Savvy API вернул HTTP ${status}`);
   }
 
-  return response.json();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('Savvy API вернул некорректный JSON');
+  }
 }
 
 function writeResponse(payload) {

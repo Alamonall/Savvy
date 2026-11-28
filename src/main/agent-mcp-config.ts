@@ -92,9 +92,10 @@ function upsertCodexMcpConfig(configPath: string, binaryPath: string, mcpScriptP
   }
 
   const raw = readFileSync(configPath, 'utf8');
-  const sectionRegex = /^\[mcp_servers\.savvy\][ \t]*(?:\r?\n[\s\S]*?)?(?=\r?\n\[|$)/m;
+  const sectionRegex =
+    /^[ \t]*\[mcp_servers\.savvy\][ \t]*(?:#[^\r\n]*)?(?:\r?\n(?![ \t]*\[)[^\r\n]*)*/m;
   const nextContent = sectionRegex.test(raw)
-    ? raw.replace(sectionRegex, section)
+    ? raw.replace(sectionRegex, () => section)
     : `${raw.trimEnd()}${raw.trimEnd() ? '\n\n' : ''}${section}`;
 
   writeFileSync(configPath, `${nextContent.trimEnd()}\n`, 'utf8');

@@ -1872,6 +1872,7 @@ function renderSettingsUiPanel(): string {
   const showAgentApiSection = isSettingsUtilitySectionMatching(query, [
     'API для ИИ-агентов',
     'mcp',
+    'claude',
     'codex',
     'gemini',
     'http',
@@ -2240,7 +2241,15 @@ async function updateLocalSettings(partialSettings: Partial<AppSettings>): Promi
     )
   };
 
-  settings = await window.ytdlp.updateSettings(nextSettings);
+  const savedSettings = await window.ytdlp.updateSettings(nextSettings);
+  const currentMcpConfigs = settings.agentMcpConfigs;
+  settings = {
+    ...savedSettings,
+    agentMcpConfigs:
+      currentMcpConfigs === nextSettings.agentMcpConfigs
+        ? savedSettings.agentMcpConfigs
+        : currentMcpConfigs
+  };
   [effectiveOptionsPreview, effectiveConfigText, agentApiStatus] = await Promise.all([
     window.ytdlp.getEffectiveOptionsPreview(),
     window.ytdlp.getEffectiveConfigText(),

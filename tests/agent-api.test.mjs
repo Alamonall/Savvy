@@ -604,6 +604,7 @@ test('installAgentMcpConfigFile устанавливает и обновляет
       /\[mcp_servers\.savvy\]\ncommand = "\/custom\/bin\/node"\nargs = \["\/opt\/Savvy\/resources\/mcp\/savvy-mcp\.mjs"\]/
     );
     assert.doesNotMatch(codexToml, /old-node/);
+    assert.doesNotMatch(codexToml, /old\.mjs/);
     assert.match(codexToml, /\[mcp_servers\.other\]\ncommand = "uvx"/);
 
     // 3. Gemini: поддерживает кастомный путь с ~/ и кастомный бинарник для мультиаккаунтов
@@ -633,6 +634,39 @@ test('installAgentMcpConfigFile устанавливает и обновляет
           homeDir: tempHome
         }),
       /Не удалось прочитать/
+    );
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('повторная установка MCP в Codex сохраняет соседнюю таблицу с отступом', async () => {
+  const { installAgentMcpConfigFile } = await import('../src/main/agent-mcp-config.ts');
+  const tempHome = await mkdtemp(join(tmpdir(), 'savvy-codex-config-'));
+  const configPath = join(tempHome, 'config.toml');
+  const options = { target: 'codex', configPath, binaryPath: '/opt/$&/node' };
+  const mcpScriptPath = '/opt/Savvy/savvy-mcp.mjs';
+  const neighbor = '  [mcp_servers.other] # keep this table\ncommand = "uvx"\n';
+
+  try {
+    await writeFile(
+      configPath,
+      `[mcp_servers.savvy]\ncommand = "old-node"\nargs = [\n  "old.mjs"\n]\n\n${neighbor}`
+    );
+    installAgentMcpConfigFile(options, mcpScriptPath);
+    const installed = await readFile(configPath, 'utf8');
+    assert.ok(installed.includes('command = "/opt/$&/node"'));
+    assert.ok(installed.endsWith(neighbor));
+    assert.doesNotMatch(installed, /old-node|old\.mjs/);
+
+    installAgentMcpConfigFile(options, mcpScriptPath);
+    assert.equal(await readFile(configPath, 'utf8'), installed);
+
+    await writeFile(configPath, '[mcp_servers.savvy]\ncommand = "old-node"\nargs = ["old.mjs"]');
+    installAgentMcpConfigFile(options, mcpScriptPath);
+    assert.equal(
+      await readFile(configPath, 'utf8'),
+      `[mcp_servers.savvy]\ncommand = "/opt/$&/node"\nargs = ["${mcpScriptPath}"]\n`
     );
   } finally {
     await rm(tempHome, { recursive: true, force: true });
