@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { parseTOML } from 'toml-eslint-parser';
 import type { InstallAgentMcpOptions, InstallAgentMcpResult } from '../shared/types';
 
 function resolveUserPath(inputPath: string, homeDir: string): string {
@@ -82,9 +83,8 @@ function upsertJsonMcpConfig(configPath: string, binaryPath: string, mcpScriptPa
 function upsertCodexMcpConfig(configPath: string, binaryPath: string, mcpScriptPath: string): void {
   assertWritableFilePath(configPath);
   mkdirSync(dirname(configPath), { recursive: true });
-  const escapedBinary = binaryPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const escapedPath = mcpScriptPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const section = `[mcp_servers.savvy]\ncommand = "${escapedBinary}"\nargs = ["${escapedPath}"]`;
+  const quote = (value: string): string => JSON.stringify(value).replaceAll('\u007f', '\\u007f');
+  const section = `[mcp_servers.savvy]\ncommand = ${quote(binaryPath)}\nargs = [${quote(mcpScriptPath)}]`;
 
   if (!existsSync(configPath)) {
     writeFileSync(configPath, `${section}\n`, 'utf8');
@@ -92,11 +92,29 @@ function upsertCodexMcpConfig(configPath: string, binaryPath: string, mcpScriptP
   }
 
   const raw = readFileSync(configPath, 'utf8');
-  const sectionRegex =
-    /^[ \t]*\[mcp_servers\.savvy\][ \t]*(?:#[^\r\n]*)?(?:\r?\n(?![ \t]*\[)[^\r\n]*)*/m;
-  const nextContent = sectionRegex.test(raw)
-    ? raw.replace(sectionRegex, () => section)
-    : `${raw.trimEnd()}${raw.trimEnd() ? '\n\n' : ''}${section}`;
+  let nextContent: string;
+  try {
+    const [document] = parseTOML(raw).body;
+    const savvyTable = document.body.find(
+      (item) =>
+        item.type === 'TOMLTable' &&
+        item.kind === 'standard' &&
+        item.resolvedKey.length === 2 &&
+        item.resolvedKey[0] === 'mcp_servers' &&
+        item.resolvedKey[1] === 'savvy'
+    );
+    if (savvyTable) {
+      const [start, end] = savvyTable.range;
+      nextContent = `${raw.slice(0, start)}${section}${raw.slice(end)}`;
+    } else {
+      const trimmed = raw.trimEnd();
+      nextContent = trimmed ? `${trimmed}\n\n${section}` : section;
+    }
+    parseTOML(nextContent);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Не удалось обновить TOML-конфиг ${configPath}: ${message}`, { cause: error });
+  }
 
   writeFileSync(configPath, `${nextContent.trimEnd()}\n`, 'utf8');
 }

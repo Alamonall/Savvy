@@ -673,6 +673,34 @@ test('повторная установка MCP в Codex сохраняет со
   }
 });
 
+test('установщик Codex обновляет эквивалентные заголовки TOML и сохраняет соседние таблицы', async () => {
+  const { installAgentMcpConfigFile } = await import('../src/main/agent-mcp-config.ts');
+  const tempHome = await mkdtemp(join(tmpdir(), 'savvy-codex-quoted-'));
+  const configPath = join(tempHome, 'config.toml');
+  const options = { target: 'codex', configPath };
+  const sibling = '[mcp_servers.other] # keep this comment\ncommand = "uvx"\n';
+
+  try {
+    for (const header of [
+      '[mcp_servers."savvy"]',
+      "['mcp_servers' . savvy]",
+      '[mcp_servers."sa\\u0076vy"]'
+    ]) {
+      await writeFile(
+        configPath,
+        `${header}\ncommand = "old-node"\nargs = ["old.mjs"]\n\n${sibling}`
+      );
+      installAgentMcpConfigFile(options, '/opt/savvy-mcp.mjs');
+      const installed = await readFile(configPath, 'utf8');
+      assert.match(installed, /command = "node"\nargs = \["\/opt\/savvy-mcp\.mjs"\]/);
+      assert.doesNotMatch(installed, /old-node|old\.mjs/);
+      assert.ok(installed.includes(sibling));
+    }
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
 test('Electron и MCP-мост поддерживают фоновый автозапуск (--headless)', async () => {
   const mainIndex = await readFile(new URL('../src/main/index.ts', import.meta.url), 'utf8');
   const electronApp = await readFile(
