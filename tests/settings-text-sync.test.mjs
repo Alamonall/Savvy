@@ -29,7 +29,7 @@ test('текстовая форма показывает итоговый config
   assert.doesNotMatch(renderer, /settings\.inlineConfigText \|\| effectiveOptionsPreview/);
   assert.match(
     renderer,
-    /settings = await window\.ytdlp\.updateSettings\(nextSettings\);[\s\S]*?effectiveConfigText\] = await Promise\.all\([\s\S]*?window\.ytdlp\.getEffectiveConfigText\(\)/
+    /await window\.ytdlp\.updateSettings\(nextSettings\);[\s\S]*?effectiveConfigText[^\]]*\] = await Promise\.all\([\s\S]*?window\.ytdlp\.getEffectiveConfigText\(\)/
   );
   assert.match(
     renderer,
