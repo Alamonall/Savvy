@@ -389,7 +389,11 @@ export class DownloadsService implements OnModuleDestroy {
       }
 
       if (task.status !== 'failed' && code === 0) {
-        const skippedByArchive = /has already been recorded in the archive/i.test(attemptLogText);
+        const skippedByArchive = attemptLogLines.some((line) =>
+          /^\[download\]\s+[^:\n]+:\s+has already been recorded in the archive\s*$/i.test(
+            line.trim()
+          )
+        );
         task.status = skippedByArchive ? 'failed' : 'done';
         task.progress = 100;
         task.exitCode = code;
@@ -513,6 +517,7 @@ export class DownloadsService implements OnModuleDestroy {
 
     return [
       '--no-simulate',
+      '--no-quiet',
       '--print',
       `pre_process:${SAVVY_TITLE_PREFIX}%(playlist_title,title)s`
     ];
