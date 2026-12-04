@@ -38,6 +38,8 @@ const YTDLP_N_CHALLENGE_BYPASS_RUNNING_MESSAGE =
   'Обнаружена ошибка YouTube n-challenge при работе с cookies. Запущен автоматический обход без cookies — рекомендуем обновить yt-dlp в настройках.';
 const YTDLP_N_CHALLENGE_BYPASS_DONE_MESSAGE =
   'Скачано в обход без cookies из-за ошибки YouTube n-challenge. Рекомендуем обновить yt-dlp (2026.11.23+) в настройках.';
+const YTDLP_ARCHIVE_SKIP_MESSAGE =
+  'yt-dlp пропустил видео, потому что его ID уже есть в архиве скачанных файлов. Нажми «Повторить», чтобы скачать его заново.';
 const X_TIMEOUT_MESSAGE =
   'Не удалось подключиться к x.com: соединение истекло по таймауту. Для Twitter/X проверь доступ к сайту из этой сети, укажи Proxy/VPN в настройках сети, при необходимости увеличь "Таймаут сокета" и используй cookies из браузера.';
 const MAX_CONCURRENT_TITLE_LOOKUPS = 3;
@@ -210,6 +212,7 @@ export class DownloadsService implements OnModuleDestroy {
       url: originalTask.url,
       title: originalTask.url,
       ...taskConfiguration,
+      optionsText: [taskConfiguration.optionsText, '--no-download-archive'].join(' '),
       downloadDir: currentSettings.downloadDir,
       status: 'queued',
       createdAt: Date.now(),
@@ -386,15 +389,20 @@ export class DownloadsService implements OnModuleDestroy {
       }
 
       if (task.status !== 'failed' && code === 0) {
-        task.status = 'done';
+        const skippedByArchive = /has already been recorded in the archive/i.test(attemptLogText);
+        task.status = skippedByArchive ? 'failed' : 'done';
         task.progress = 100;
         task.exitCode = code;
         task.finishedAt = Date.now();
-        task.userMessage = task.ytdlpUpdateRecommended
-          ? YTDLP_N_CHALLENGE_BYPASS_DONE_MESSAGE
-          : null;
+        task.userMessage = skippedByArchive
+          ? YTDLP_ARCHIVE_SKIP_MESSAGE
+          : task.ytdlpUpdateRecommended
+            ? YTDLP_N_CHALLENGE_BYPASS_DONE_MESSAGE
+            : null;
         task.log.push(
-          task.ytdlpUpdateRecommended
+          skippedByArchive
+            ? 'Видео пропущено: идентификатор уже найден в архиве yt-dlp.'
+            : task.ytdlpUpdateRecommended
             ? 'Скачивание завершено (в обход без cookies). Рекомендуем обновить yt-dlp в настройках.'
             : 'Скачивание завершено.'
         );
