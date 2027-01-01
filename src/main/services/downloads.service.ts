@@ -407,8 +407,8 @@ export class DownloadsService implements OnModuleDestroy {
           skippedByArchive
             ? 'Видео пропущено: идентификатор уже найден в архиве yt-dlp.'
             : task.ytdlpUpdateRecommended
-            ? 'Скачивание завершено (в обход без cookies). Рекомендуем обновить yt-dlp в настройках.'
-            : 'Скачивание завершено.'
+              ? 'Скачивание завершено (в обход без cookies). Рекомендуем обновить yt-dlp в настройках.'
+              : 'Скачивание завершено.'
         );
       } else if (task.status !== 'failed') {
         const failure = this.analyzeFailure(attemptLogText);
