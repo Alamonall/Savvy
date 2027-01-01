@@ -1,3 +1,4 @@
+import { appendTaskLog } from '../../shared/task-media';
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -407,8 +408,8 @@ export class DownloadsService implements OnModuleDestroy {
           skippedByArchive
             ? 'Видео пропущено: идентификатор уже найден в архиве yt-dlp.'
             : task.ytdlpUpdateRecommended
-            ? 'Скачивание завершено (в обход без cookies). Рекомендуем обновить yt-dlp в настройках.'
-            : 'Скачивание завершено.'
+              ? 'Скачивание завершено (в обход без cookies). Рекомендуем обновить yt-dlp в настройках.'
+              : 'Скачивание завершено.'
         );
       } else if (task.status !== 'failed') {
         const failure = this.analyzeFailure(attemptLogText);
@@ -616,8 +617,7 @@ export class DownloadsService implements OnModuleDestroy {
 
     if (visibleLines.length) {
       attemptLogLines?.push(...visibleLines);
-      task.log.push(...visibleLines);
-      task.log = task.log.slice(-300);
+      appendTaskLog(task, visibleLines);
     }
 
     if (visibleLines.length || titleUpdated) {

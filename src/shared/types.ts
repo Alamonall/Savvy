@@ -13,6 +13,7 @@ export interface DownloadTask {
   finishedAt?: number;
   exitCode?: number | null;
   progress?: number | null;
+  mediaExtension?: string;
   userMessage?: string | null;
   ytdlpUpdateRecommended?: boolean;
   log: string[];
