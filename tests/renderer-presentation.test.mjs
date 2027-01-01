@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pastedUrl, taskPresentation } from '../src/renderer/src/presentation.ts';
+import { appendTaskLog, taskPresentation } from '../src/shared/task-media.ts';
+import { pastedUrl } from '../src/renderer/src/presentation.ts';
 test('вставка принимает одну веб-ссылку', () => {
   assert.equal(pastedUrl(' https://example.org/x?q=1\n'), 'https://example.org/x?q=1');
   for (const value of [
@@ -57,15 +58,28 @@ test('короткие видео, прямые эфиры и встроенны
 
 test('расширение сохраняется для длинного лога и уже скачанного файла', () => {
   const url = 'https://example.org/video';
-  assert.equal(
-    taskPresentation({
-      url,
-      log: ['[download] Destination: video.webm', ...Array(300).fill('[download] 25% of 50MiB')]
-    }).extension,
-    'WEBM'
-  );
+  const task = { url, log: [] };
+  appendTaskLog(task, ['[download] Destination: video.webm']);
+  appendTaskLog(task, Array(300).fill('[download] 25% of 50MiB'));
+  assert.equal(task.log.length, 300);
+  assert.ok(!task.log.some((line) => line.includes('Destination:')));
+  assert.equal(taskPresentation(task).extension, 'WEBM');
   assert.equal(
     taskPresentation({ url, log: ['[download] video.mkv has already been downloaded'] }).extension,
     'MKV'
   );
+});
+
+test('объединение сохраняет размер последнего потока и итоговое расширение', () => {
+  const task = { url: 'https://example.org/video', log: [] };
+  appendTaskLog(task, [
+    '[download] Destination: video.webm',
+    '[download] 100% of 21MiB',
+    '[Merger] Merging formats into "video.mp4"'
+  ]);
+  for (const source of [task, { url: task.url, log: task.log }]) {
+    const info = taskPresentation(source);
+    assert.equal(info.extension, 'MP4');
+    assert.equal(info.size, '21MiB');
+  }
 });

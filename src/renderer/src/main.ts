@@ -24,7 +24,8 @@ import { getYoutubeOembedUrl, parseOembedTitle } from '../../shared/task-title';
 import { isYtdlpUpdateAvailable } from '../../shared/ytdlp-version';
 import './styles.css';
 import './workspace.css';
-import { taskPresentation, pastedUrl } from './presentation';
+import { taskPresentation } from '../../shared/task-media';
+import { pastedUrl } from './presentation';
 import { icon, renderAction } from './icons';
 const COLLAPSED_SETTINGS_SECTIONS_KEY = 'ytdlp-collapsed-settings-sections';
 const collapsedSettingsSections = readCollapsedSettingsSections();
@@ -325,6 +326,7 @@ let ytdlpUpdateProgress: YtdlpUpdateProgress = {
 };
 let effectiveOptionsPreview = '';
 let effectiveConfigText = '';
+let pendingSettingsUpdates = 0;
 let draftBase: string | null = null;
 let textConfigDraft: string | null = null;
 let hideInactive = localStorage.getItem('ytdlp-hide-inactive') === 'true';
@@ -2376,7 +2378,7 @@ function renderSettingsTextPanel(): string {
         <textarea class="config-textarea" id="text-config-input" spellcheck="false" placeholder="--extract-audio&#10;--audio-format mp3">${escapeHtml(currentText)}</textarea>
         <div class="modal-actions">
           <button type="button" class="ghost bordered" data-import>Импорт файла</button><button class="ghost bordered" id="reset-text-config" type="button">Сбросить</button>
-          <button class="primary" id="save-text-config" type="button" ${isDirty ? '' : 'disabled'}>Сохранить</button>
+          <button class="primary" id="save-text-config" type="button" ${isDirty && !pendingSettingsUpdates ? '' : 'disabled'}>Сохранить</button>
         </div>
       </div>
       <div class="settings-stack">
@@ -2427,6 +2429,17 @@ function getCustomizedOptionKeys(partialSettings: Partial<AppSettings>): string[
 }
 
 async function updateLocalSettings(partialSettings: Partial<AppSettings>): Promise<void> {
+  pendingSettingsUpdates++;
+  refreshTextConfigState();
+  try {
+    await persistSettings(partialSettings);
+  } finally {
+    pendingSettingsUpdates--;
+    refreshTextConfigState();
+  }
+}
+
+async function persistSettings(partialSettings: Partial<AppSettings>): Promise<void> {
   const nextSettings: AppSettings = {
     ...settings,
     ...partialSettings,
@@ -4549,7 +4562,7 @@ function refreshTextConfigState(): void {
   const savedText = getSavedConfigText();
   const previousText = readConfigVersions().at(0)?.text ?? savedText;
 
-  saveButton.disabled = nextText === savedText;
+  saveButton.disabled = pendingSettingsUpdates > 0 || nextText === savedText;
   diffPreview.textContent = buildConfigDiff(previousText, nextText);
 }
 
@@ -4618,6 +4631,7 @@ function buildTextModeSettings(text: string): Partial<AppSettings> {
 }
 
 async function saveTextConfig(): Promise<void> {
+  if (pendingSettingsUpdates) return;
   const text = (
     textConfigDraft ??
     document.querySelector<HTMLTextAreaElement>('#text-config-input')?.value ??

@@ -40,12 +40,26 @@ try {
   await click('[data-settings-mode=text]');
   await p.fill('#text-config-input', '--write-subs');
   await click('[data-settings-mode=ui]');
+  await p.evaluate(() => {
+    const api = globalThis.ytdlp;
+    const load = api.getEffectiveConfigText.bind(api);
+    const gate = new Promise((resolve) => {
+      globalThis.releaseConfig = resolve;
+    });
+    api.getEffectiveConfigText = async () => {
+      await gate;
+      return load();
+    };
+  });
   await p.fill('#setting-outputTemplate', 'new.%(ext)s');
   await p.press('#setting-outputTemplate', 'Tab');
   await p.waitForFunction(() =>
     globalThis.ytdlp.getSettings().then((s) => s.outputTemplate === 'new.%(ext)s')
   );
   await click('[data-settings-mode=text]');
+  assert.equal(await p.isDisabled('#save-text-config'), true);
+  await p.evaluate(() => globalThis.releaseConfig());
+  await p.waitForSelector('#save-text-config:enabled');
   let prompted = false;
   p.once('dialog', async (d) => {
     prompted = true;
