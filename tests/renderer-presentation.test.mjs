@@ -54,3 +54,18 @@ test('короткие видео, прямые эфиры и встроенны
     assert.equal(result.thumbnail, 'https://i.ytimg.com/vi/a-b_c123456/mqdefault.jpg');
   }
 });
+
+test('расширение сохраняется для длинного лога и уже скачанного файла', () => {
+  const url = 'https://example.org/video';
+  assert.equal(
+    taskPresentation({
+      url,
+      log: ['[download] Destination: video.webm', ...Array(300).fill('[download] 25% of 50MiB')]
+    }).extension,
+    'WEBM'
+  );
+  assert.equal(
+    taskPresentation({ url, log: ['[download] video.mkv has already been downloaded'] }).extension,
+    'MKV'
+  );
+});

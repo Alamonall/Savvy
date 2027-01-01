@@ -172,3 +172,14 @@ curl -sS -X POST http://127.0.0.1:47832/api/downloads \
 - `POST /api/downloads/:id/cancel`, `POST /api/downloads/:id/retry` — отменить или повторить задачу;
 - `GET /api/settings` — текущие настройки;
 - `POST /mcp` — MCP Streamable HTTP (JSON-RPC 2.0).
+
+### Проверка интерфейса без окна
+
+После сборки можно проверить очередь, настройки и вставку ссылок в Chromium. Для этого сценария нужен Playwright. Он запускается отдельно от основных тестов.
+
+```bash
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+npm run build
+node tests/browser/workspace.mjs
+```

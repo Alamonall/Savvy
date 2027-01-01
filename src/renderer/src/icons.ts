@@ -26,5 +26,5 @@ export function icon(name: string) {
   return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="${name === 'more' ? 3 : 1.8}"><path d="${paths[name] || paths.stop}"/></svg>`;
 }
 export function renderAction(action: string, id: string, iconName: string, label: string) {
-  return `<button data-${action}="${id}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
+  return `<button type="button" data-${action}="${id}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
 }

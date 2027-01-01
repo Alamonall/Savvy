@@ -26,6 +26,8 @@ import './styles.css';
 import './workspace.css';
 import { taskPresentation, pastedUrl } from './presentation';
 import { icon, renderAction } from './icons';
+const COLLAPSED_SETTINGS_SECTIONS_KEY = 'ytdlp-collapsed-settings-sections';
+const collapsedSettingsSections = readCollapsedSettingsSections();
 const settingsNavigation = [
   { label: 'Главное', icon: 'sliders' },
   { label: 'Видео и плейлисты', icon: 'film' },
@@ -36,10 +38,15 @@ const settingsNavigation = [
   { label: 'Главы и реклама', icon: 'cut' },
   { label: 'Авторизация', icon: 'key' },
   { label: 'Диагностика', icon: 'code' },
-  { label: 'Движок yt-dlp', icon: 'down' },
-  { label: 'Приложение', icon: 'retry' },
-  { label: 'API и MCP', icon: 'link' }
+  { label: 'Движок yt-dlp', icon: 'down', key: 'binary' },
+  { label: 'Приложение', icon: 'retry', key: 'application' },
+  { label: 'API и MCP', icon: 'link', key: 'agent' }
 ];
+const binaryCategory = settingsNavigation.findIndex((section) => section.key === 'binary');
+const applicationCategory = settingsNavigation.findIndex(
+  (section) => section.key === 'application'
+);
+const agentCategory = settingsNavigation.findIndex((section) => section.key === 'agent');
 let layout = localStorage.getItem('savvy-layout') === 'list' ? 'list' : 'grid';
 let filter = 'all',
   mapOpen = false,
@@ -55,44 +62,58 @@ function filterByStatus(items: DownloadTask[]) {
 }
 function renderFilters() {
   return Object.entries({ all: 'Все', active: 'Активные', done: 'Готовые', failed: 'Ошибки' })
-    .map(([k, v]) => `<button data-filter="${k}" aria-pressed="${filter === k}">${v}</button>`)
+    .map(
+      ([k, v]) =>
+        `<button type="button" data-filter="${k}" aria-pressed="${filter === k}">${v}</button>`
+    )
     .join('');
 }
 function renderSteps() {
   return (
-    '<div class="steps">' +
+    '<div class="steps" role="group" aria-labelledby="parallel-label">' +
     Array.from(
       { length: 8 },
       (_, i) =>
-        `<button data-step="${i + 1}" aria-pressed="${settings.maxConcurrentDownloads === i + 1}">${i + 1}</button>`
+        `<button type="button" data-step="${i + 1}" aria-pressed="${settings.maxConcurrentDownloads === i + 1}">${i + 1}</button>`
     ).join('') +
     '</div>'
   );
 }
 function handleWorkspaceClick(event: MouseEvent) {
   const button = event.target instanceof Element ? event.target.closest('button') : null;
+  if (menuTask && !button?.hasAttribute('data-more')) {
+    menuTask = null;
+    document.querySelector('.commands')?.remove();
+    document
+      .querySelector('[data-more][aria-expanded=true]')
+      ?.setAttribute('aria-expanded', 'false');
+  }
   if (!button) return;
   const data = button.dataset;
   if (data.layout) {
     layout = data.layout;
     localStorage.setItem('savvy-layout', layout);
     render();
+    return;
   }
   if (data.filter) {
     filter = data.filter;
-    if (filter === 'failed' || filter === 'done') {
+    if (filter !== 'active') {
       hideInactive = false;
       localStorage.setItem('ytdlp-hide-inactive', 'false');
     }
     render();
+    return;
   }
   if (data.map !== undefined) {
     mapOpen = !mapOpen;
     render();
+    return;
   }
   if (data.more) {
     menuTask = menuTask === data.more ? null : data.more;
     refreshQueueView();
+    return;
   }
   if (data.pref) {
     category = 0;
@@ -106,6 +127,7 @@ function handleWorkspaceClick(event: MouseEvent) {
       data.pref === 'maxConcurrentDownloads' ? '.steps [aria-pressed=true]' : '#setting-downloadDir'
     );
     el?.focus();
+    return;
   }
   if (data.cat) {
     category = Number(data.cat);
@@ -113,6 +135,7 @@ function handleWorkspaceClick(event: MouseEvent) {
     saveCollapsedSettingsSections();
     settingsSearchQuery = '';
     render();
+    return;
   }
   if (data.step) {
     const input = document.querySelector<HTMLInputElement>('#setting-maxConcurrentDownloads');
@@ -122,40 +145,59 @@ function handleWorkspaceClick(event: MouseEvent) {
     document
       .querySelectorAll('[data-step]')
       .forEach((x) => x.setAttribute('aria-pressed', String(x === button)));
+    return;
   }
   if (button.matches('.cmd')) {
     showCmd = !showCmd;
     render();
+    return;
   }
   if (data.import !== undefined) {
     const file = document.createElement('input');
     file.type = 'file';
+    file.accept = '.conf,.config,.txt,text/plain';
     file.onchange = () => {
       const selected = file.files?.[0];
-      if (selected)
-        void selected
-          .text()
-          .then((text) => {
-            textConfigDraft = text;
-            render();
-          })
-          .catch(() => {
-            settingsMessage = 'Не удалось прочитать файл';
-            render();
-          });
+      if (!selected) return;
+      if (selected.size > 1024 * 1024) {
+        settingsMessage = 'Файл конфигурации больше 1 МБ';
+        render();
+        return;
+      }
+      void selected
+        .text()
+        .then((text) => {
+          settingsMessage = null;
+          draftBase = effectiveConfigText;
+          textConfigDraft = text;
+          render();
+        })
+        .catch(() => {
+          settingsMessage = 'Не удалось прочитать файл';
+          render();
+        });
     };
     file.click();
   }
 }
 document.addEventListener('click', handleWorkspaceClick);
 function handleUrlPaste(event: ClipboardEvent) {
+  const target =
+    event.target instanceof Element
+      ? event.target
+      : event.target instanceof Node
+        ? event.target.parentElement
+        : null;
   const field = document.querySelector<HTMLInputElement>('#url-input');
   if (
     !field ||
     event.defaultPrevented ||
-    !(event.target instanceof HTMLElement) ||
-    event.target.isContentEditable ||
-    event.target.closest('input,textarea,select,[role="textbox"],dialog') ||
+    field.disabled ||
+    field.readOnly ||
+    (target instanceof HTMLElement && target.isContentEditable) ||
+    target?.closest(
+      'input,textarea,select,[role="textbox"],[role="dialog"],dialog,[contenteditable=true]'
+    ) ||
     document.querySelector('.modal-backdrop')
   )
     return;
@@ -283,6 +325,7 @@ let ytdlpUpdateProgress: YtdlpUpdateProgress = {
 };
 let effectiveOptionsPreview = '';
 let effectiveConfigText = '';
+let draftBase: string | null = null;
 let textConfigDraft: string | null = null;
 let hideInactive = localStorage.getItem('ytdlp-hide-inactive') === 'true';
 let collapsedDays = readCollapsedDays();
@@ -1572,8 +1615,6 @@ function saveCollapsedDays(): void {
   localStorage.setItem(COLLAPSED_DAYS_KEY, JSON.stringify(collapsedDays));
 }
 
-const COLLAPSED_SETTINGS_SECTIONS_KEY = 'ytdlp-collapsed-settings-sections';
-const collapsedSettingsSections = readCollapsedSettingsSections();
 function readCollapsedSettingsSections(): Set<number> {
   const rawValue = localStorage.getItem(COLLAPSED_SETTINGS_SECTIONS_KEY);
   if (!rawValue) {
@@ -1960,7 +2001,7 @@ function renderSettingsOption(option: SettingsOption): string {
   return `
     <div class="settings-option">
       <div class="settings-option-copy">
-        <label class="settings-option-title" for="setting-${String(option.key)}">${escapeHtml(option.label)} ${renderOriginalTextButton(option)}</label>
+        ${option.key === 'maxConcurrentDownloads' ? `<span class="settings-option-title" id="parallel-label">${escapeHtml(option.label)} ${renderOriginalTextButton(option)}</span>` : `<label class="settings-option-title" for="setting-${String(option.key)}">${escapeHtml(option.label)} ${renderOriginalTextButton(option)}</label>`}
         <span class="settings-option-description">${escapeHtml(option.description)}</span>
         ${renderRawOptionLabel(option)}
       </div>
@@ -2010,7 +2051,7 @@ function renderSettingsUiPanel(): string {
   }).join('');
 
   const showYtdlpBinarySection =
-    (query.length > 0 || category === 9) &&
+    (query.length > 0 || category === binaryCategory) &&
     isSettingsUtilitySectionMatching(query, [
       'Бинарник yt-dlp',
       'поиск и установка',
@@ -2024,7 +2065,7 @@ function renderSettingsUiPanel(): string {
       ytdlpBinaryInfo.path || ''
     ]);
   const showApplicationUpdateSection =
-    (query.length > 0 || category === 10) &&
+    (query.length > 0 || category === applicationCategory) &&
     isSettingsUtilitySectionMatching(query, [
       'Обновление приложения',
       'версия приложения',
@@ -2036,10 +2077,10 @@ function renderSettingsUiPanel(): string {
       'установить и перезапустить'
     ]);
   const showClearHistoryButton =
-    (query.length > 0 || category === 10) &&
+    (query.length > 0 || category === applicationCategory) &&
     isSettingsUtilitySectionMatching(query, ['Очистить историю', 'история']);
   const showAgentApiSection =
-    (query.length > 0 || category === 11) &&
+    (query.length > 0 || category === agentCategory) &&
     isSettingsUtilitySectionMatching(query, [
       'API для ИИ-агентов',
       'mcp',
@@ -2098,7 +2139,7 @@ function renderSettingsUiPanel(): string {
     showClearHistoryButton;
 
   return `
-    <nav class="categories">${renderSettingsSearch()}${settingsNavigation.map((section, i) => `<button data-cat="${i}" aria-pressed="${!query && category === i}">${icon(section.icon)}${section.label}</button>`).join('')}</nav><section class="settings-list">
+    <nav class="categories">${renderSettingsSearch()}${settingsNavigation.map((section, i) => `<button type="button" data-cat="${i}" aria-pressed="${!query && category === i}">${icon(section.icon)}${section.label}</button>`).join('')}</nav><section class="settings-list">
 
       <datalist id="path-suggestions">
         <option value="${escapeHtml(settings.downloadDir)}"></option>
@@ -2334,7 +2375,7 @@ function renderSettingsTextPanel(): string {
         </div>
         <textarea class="config-textarea" id="text-config-input" spellcheck="false" placeholder="--extract-audio&#10;--audio-format mp3">${escapeHtml(currentText)}</textarea>
         <div class="modal-actions">
-          <button class="ghost bordered" data-import>Импорт файла</button><button class="ghost bordered" id="reset-text-config" type="button">Сбросить</button>
+          <button type="button" class="ghost bordered" data-import>Импорт файла</button><button class="ghost bordered" id="reset-text-config" type="button">Сбросить</button>
           <button class="primary" id="save-text-config" type="button" ${isDirty ? '' : 'disabled'}>Сохранить</button>
         </div>
       </div>
@@ -2463,7 +2504,7 @@ function renderSettingsPanel(): string {
       </details>
       ${settingsMessage ? `<p role="status" class="hint">${escapeHtml(settingsMessage)}</p>` : ''}
 
-<div class="prefhead"><h2>Настройки</h2>${renderSettingsModeTabs()}<button class="cmd" aria-pressed="${showCmd}">${icon('code')} Команда</button></div>
+<div class="prefhead"><h2>Настройки</h2>${renderSettingsModeTabs()}<button type="button" class="cmd" aria-pressed="${showCmd}">${icon('code')} Команда</button></div>
       ${settingsMode === 'ui' ? renderSettingsUiPanel() : renderSettingsTextPanel()}
     </section>
   `;
@@ -2707,7 +2748,7 @@ function renderTaskActions(task: DownloadTask, key = task.id): string {
   return `
     <div class="quick">
       ${primaryAction}
-      <button data-more="${key}" aria-expanded="${expanded}" aria-label="Действия" title="Действия">${icon('more')}</button>
+      <button type="button" data-more="${key}" aria-expanded="${expanded}" aria-label="Действия" title="Действия">${icon('more')}</button>
     </div>
     ${expanded ? `<div class="commands">${renderTaskMenu(task)}</div>` : ''}
   `;
@@ -2732,14 +2773,14 @@ function renderTaskMarkup(task: DownloadTask, selected: DownloadTask | null): st
     : icon(task.status) + ' ' + formatStatus(task.status);
   return `
     <article class="entry ${task.status} ${expanded ? 'opened' : ''}">
-      <button class="item" data-task-id="${task.id}" aria-expanded="${expanded}" title="${escapeHtml(task.url)}">
+      <button type="button" class="item" data-task-id="${task.id}" aria-expanded="${expanded}" title="${escapeHtml(task.url)}">
         <span class="art">${icon('film')}${cover}</span>
         <span class="info">
           <strong>${escapeHtml(task.title || task.url)}</strong>
           <small>${meta}</small>
-          ${running ? `<span class="track"><i style="width:${progress}%"></i></span>` : ''}
+          ${running ? `<span class="progress-track track"><span class="progress-fill" style="width:${progress}%"></span></span>` : ''}
         </span>
-        <span class="state">${status}${running && speed ? `<small>${escapeHtml(speed)}</small>` : ''}</span>
+        <span class="status state ${task.status}">${status}${running && speed ? `<small>${escapeHtml(speed)}</small>` : ''}</span>
       </button>
       ${renderTaskActions(task, 'item-' + task.id)}
       ${renderTaskHint(task)}
@@ -3329,8 +3370,8 @@ function render(): void {
 <section class="hero">
 <div class="headline"><h2>Загрузки</h2><span id="queue-count">${formatQueueCount(visibleQueue)}</span><button aria-pressed="${mapOpen}" data-map title="Миникарта закачек">${icon('map')} Миникарта</button></div>
 <form id="add-form">${icon('link')}<input id="url-input" type="url" value="${escapeHtml(urlDraft)}" placeholder="Вставьте ссылку на видео или плейлист" required autocomplete="off"><button class="primary" type="submit">${icon('down')} Добавить</button></form>
-<div class="meta"><button data-pref="downloadDir">${icon('folder')}<span id="queue-download-dir">Папка: ${escapeHtml(settings.downloadDir || 'не выбрана')}</span></button><button data-pref="maxConcurrentDownloads">${icon('layers')}<span id="queue-concurrent">Параллельно: ${settings.maxConcurrentDownloads}</span></button></div>
-<div class="tools"><div id="filters">${renderFilters()}</div><div class="views"><button data-layout="grid" title="Карточки" aria-label="Карточки" aria-pressed="${layout === 'grid'}">${icon('grid')}</button><button data-layout="list" title="Список" aria-label="Список" aria-pressed="${layout === 'list'}">${icon('list')}</button></div><div class="searchbox">${icon('search')}<input id="queue-search" type="search" value="${escapeHtml(queueSearchQuery)}" placeholder="Поиск" aria-label="Поиск по загрузкам"><button id="queue-search-clear" ${queueSearchQuery ? '' : 'hidden'}>×</button></div></div>
+<div class="meta"><button type="button" data-pref="downloadDir">${icon('folder')}<span id="queue-download-dir">Папка: ${escapeHtml(settings.downloadDir || 'не выбрана')}</span></button><button type="button" data-pref="maxConcurrentDownloads">${icon('layers')}<span id="queue-concurrent">Параллельно: ${settings.maxConcurrentDownloads}</span></button></div>
+<div class="tools"><div id="filters">${renderFilters()}</div><div class="views"><button type="button" data-layout="grid" title="Карточки" aria-label="Карточки" aria-pressed="${layout === 'grid'}">${icon('grid')}</button><button type="button" data-layout="list" title="Список" aria-label="Список" aria-pressed="${layout === 'list'}">${icon('list')}</button></div><div class="searchbox">${icon('search')}<input id="queue-search" type="search" value="${escapeHtml(queueSearchQuery)}" placeholder="Поиск" aria-label="Поиск по загрузкам"><button type="button" id="queue-search-clear" ${queueSearchQuery ? '' : 'hidden'}>×</button></div></div>
 </section>
             <section class="workspace ${mapOpen ? 'mapped' : ''}">
               <div class="panel queue-panel">
@@ -3501,6 +3542,7 @@ function bindSettingsEvents(): void {
   document
     .querySelector<HTMLTextAreaElement>('#text-config-input')
     ?.addEventListener('input', () => {
+      if (textConfigDraft === null) draftBase = effectiveConfigText;
       textConfigDraft =
         document.querySelector<HTMLTextAreaElement>('#text-config-input')?.value ?? '';
       refreshTextConfigState();
@@ -3524,6 +3566,7 @@ function bindSettingsEvents(): void {
         return;
       }
 
+      draftBase = effectiveConfigText;
       textConfigDraft = version.text;
       render();
     });
@@ -4581,6 +4624,14 @@ async function saveTextConfig(): Promise<void> {
     ''
   ).trim();
 
+  if (
+    textConfigDraft !== null &&
+    draftBase !== effectiveConfigText &&
+    !window.confirm(
+      'Параметры изменились после начала редактирования. Заменить их текущим черновиком?'
+    )
+  )
+    return;
   saveConfigVersion(text);
   await updateLocalSettings(buildTextModeSettings(text));
   cookiesSource = deriveCookiesSource(settings);

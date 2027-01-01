@@ -87,7 +87,7 @@ html:root body {
 #app .tabs {
   order: -1;
 }
-#app :is(.tab, .theme-toggle, .hero button, .entry button) {
+#app :is(.tab, .theme-toggle:not(.application-update-button), .hero button, .entry button) {
   background: none;
   border: 0;
   color: var(--sub);
@@ -105,11 +105,20 @@ html:root body {
   background: var(--soft);
   font-weight: 600;
 }
-#app .theme-toggle {
+#app .theme-toggle:not(.application-update-button) {
   font-size: 20px;
   padding: 3px 8px;
 }
-#app button:hover:not(:disabled, .primary, .item) {
+#app
+  :is(
+    .tab,
+    [data-toggle-theme],
+    .hero button,
+    .categories button,
+    .steps button,
+    .quick button,
+    .cmd
+  ):hover:not(:disabled, .primary, .application-update-button) {
   background: var(--soft);
   color: var(--accent);
 }
@@ -324,7 +333,7 @@ html:root body {
   width: 100%;
   margin-top: 2px;
 }
-.track i {
+.track .progress-fill {
   display: block;
   height: 100%;
   border-radius: 4px;
@@ -378,7 +387,7 @@ html:root body {
 }
 #app .settings-screen {
   margin-top: 20px;
-  height: 740px;
+  max-height: none;
   min-width: 0;
 }
 #app .panel:not(.queue-panel) {
@@ -466,6 +475,7 @@ html:root body {
     height: auto;
     overflow: auto;
   }
+  .entry:has(.task-hint) .state,
   .entry.opened .state,
   .entry:has(.commands:not([hidden])) .state {
     top: 60px;
@@ -505,15 +515,7 @@ html:root body {
 #app .task-day-group:not(:first-child) .task-day-hide-inactive {
   display: none;
 }
-#app .settings-screen {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  max-height: none;
-}
-#app .settings-screen > * {
-  flex: none;
-}
+
 #app .settings-mode-tab.active {
   background: var(--soft);
   color: var(--accent);
@@ -787,18 +789,14 @@ html:root[data-theme='light'] body {
   padding-left: 22px;
 }
 #app .settings-list .settings-panel {
+  background: transparent;
   border: 0;
   padding: 0;
   box-shadow: none;
   margin: 0 0 20px;
   overflow: visible;
 }
-#app .settings-list h3 {
-  font-size: 21px;
-  letter-spacing: -0.5px;
-  color: var(--ink);
-  margin: 5px 0 9px;
-}
+
 #app .settings-options {
   display: block;
   padding: 0;
@@ -836,7 +834,7 @@ html:root[data-theme='light'] body {
   margin-top: 4px;
 }
 
-#app :is(.eng-help, .setting-help) {
+#app :is(.eng-help, .settings-help-button) {
   background: none;
   border: 0;
   color: var(--sub);
@@ -1020,9 +1018,6 @@ html:root[data-theme='light'] body {
   padding: 0;
 }
 
-#app .settings-screen .settings-list .settings-group h3 {
-  font-weight: 650;
-}
 #app {
   padding: 0 24px 24px;
 }
@@ -1061,9 +1056,7 @@ html:root[data-theme='light'] body {
   display: flex;
   flex-wrap: wrap;
 }
-#app .task-url-group-header {
-  grid-template-columns: minmax(0, 1fr);
-}
+
 #app .task-list .task-day-group {
   min-width: 0;
 }
@@ -1118,5 +1111,39 @@ html:root[data-theme='light'] body {
   color: var(--sub);
 }
 #app .task-url-group-header .commands .danger-action {
+  color: var(--bad);
+}
+
+#app .entry .status.state {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  white-space: normal;
+  min-width: 0;
+}
+#app .task-list[data-layout='grid'] .entry:not(.opened) .state {
+  padding-right: 72px;
+  flex-wrap: wrap;
+  min-height: 34px;
+  height: auto;
+}
+#app .task-list[data-layout='grid'] .opened .state {
+  height: auto;
+  flex-shrink: 0;
+}
+#app .task-list[data-layout='grid'] .opened .item {
+  gap: 10px;
+}
+#app :is(.inherited-box, .minimap-item, .settings-help-tooltip, .modal:not(.folder-picker)) {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+#app .minimap-item:is(.active, :hover) {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+#app .entry button.danger-action:hover {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
   color: var(--bad);
 }
